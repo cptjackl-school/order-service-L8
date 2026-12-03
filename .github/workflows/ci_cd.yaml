@@ -3,7 +3,7 @@ name: Build, Test, and Deploy
 on:
   push:
     branches:
-      - main # Trigger on pushes to the main branch
+      - final-project # Trigger on pushes to the main branch
 
 env:
   # For example, a student's Docker Hub username plus store-front:lab8
