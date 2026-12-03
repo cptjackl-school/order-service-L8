@@ -6,6 +6,37 @@ const rhea = require('rhea')
 async function publishToRabbitMQ(body) {
   const container = rhea.create_container()
   const retryLimit = Number(process.env.ORDER_QUEUE_RECONNECT_LIMIT || 0)
+  //Copilot code
+  const describeBrokerError = (event, args) => {
+    const details = {}
+    const addError = (path, value) => {
+      if (!value || typeof value !== 'object') return
+      const summary = {}
+      for (const field of ['condition', 'description', 'message', 'code', 'name']) {
+        const fieldValue = value[field]
+        if (typeof fieldValue === 'string' || typeof fieldValue === 'number') {
+          summary[field] = String(fieldValue).slice(0, 500)
+        }
+      }
+      if (Object.keys(summary).length > 0) details[path] = summary
+    }
+
+    args.forEach((context, index) => {
+      const prefix = `argument${index}`
+      addError(prefix, context)
+      addError(`${prefix}.error`, context?.error)
+      addError(`${prefix}.sender.error`, context?.sender?.error)
+      addError(`${prefix}.sender.remote.detach.error`, context?.sender?.remote?.detach?.error)
+      addError(`${prefix}.session.error`, context?.session?.error)
+      addError(`${prefix}.connection.error`, context?.connection?.error)
+      addError(`${prefix}.delivery.remote_state.error`, context?.delivery?.remote_state?.error)
+    })
+
+    const detailText = Object.keys(details).length > 0
+      ? `: ${JSON.stringify(details)}`
+      : ''
+    return new Error(`Broker did not accept the order (${event})${detailText}`)
+  }
   const connection = container.connect({
     hostname: process.env.ORDER_QUEUE_HOSTNAME,
     host: process.env.ORDER_QUEUE_HOSTNAME,
@@ -27,7 +58,7 @@ async function publishToRabbitMQ(body) {
       })
       container.once('accepted', resolve)
       for (const event of ['rejected', 'released', 'modified', 'sender_error', 'session_error', 'connection_error', 'sender_close', 'connection_close']) {
-        container.on(event, () => reject(new Error('Broker did not accept the order: ' + event)))
+        container.on(event, (...args) => reject(describeBrokerError(event, args)))
       }
       container.on('disconnected', ({ reconnecting }) => {
         if (!reconnecting) reject(new Error('Broker disconnected before acknowledgement'))
